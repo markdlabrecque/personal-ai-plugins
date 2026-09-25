@@ -18,6 +18,7 @@ The skill accepts the following arguments (free-form — extract from the user's
 - **`--days N`** *(optional)* — alternative to `--from/--to`; covers the last N days ending yesterday.
 - **`--labels label1,label2`** *(optional)* — only include tickets whose GitLab labels match **any** of the supplied labels (case-insensitive).
 - **`--save`** *(optional)* — skip the post-report prompt and write to `docs/value-estimates/` immediately.
+- **`--post`** *(optional)* — skip the confirmation and post canvases to Slack immediately (see Step 9). Posting is otherwise always confirmed with the user first, since it's outward-facing.
 
 If neither `--from/--to` nor `--days` is supplied, **always ask the user for a time frame**, suggesting "last 30 days" as the default.
 
@@ -25,7 +26,7 @@ If neither `--from/--to` nor `--days` is supplied, **always ask the user for a t
 
 Read two files from `~/daily_reports/meta/`:
 
-- **`projects.yml`** — shared project map. The relevant fields here are `harvest` (official Harvest name), `gitlab` (GitLab project path), and `log_aliases`. Skip entries with `excluded: true`.
+- **`projects.yml`** — shared project map. The relevant fields here are `harvest` (official Harvest name), `gitlab` (GitLab project path), `log_aliases`, and an optional `slack_channel` (channel name, no `#`) used in Step 9 to post a Canvas summary. Skip entries with `excluded: true`.
 - **`local-context.md`** — per-machine config (currently the daily reports path; defaults to `~/daily_reports/`).
 
 Also check for **`~/daily_reports/meta/tickets.json`** (the timesheet-skill sidecar). When present, it gives O(1) per-ticket lookups for `harvest_hours`, `harvest_entry_ids`, `first_seen` / `last_seen`, etc. — used in Step 6 below.
@@ -206,6 +207,21 @@ The `docs/value-estimates/` folder should be gitignored (these reports often con
 - Harvest env vars missing → print which one is missing, point at `~/.zshenv`, exit.
 - No GitLab project mapping for the requested Harvest project → ask the user once, persist, continue.
 - No tickets matched in date range → print a short note ("No tickets found for `<project>` between `<from>` and `<to>`") and exit; don't generate an empty report.
+
+## Step 9: Post the summary to Slack as a Canvas
+
+Only for projects whose `projects.yml` entry carries `slack_channel`. One canvas per project, each posted to its own channel.
+
+1. **Title:** if `--from` and `--to` fall in the same month, use `<Month> Value Estimates`, the full month name (e.g. "September Value Estimates"). If the range spans multiple months, use `<FirstMon>–<LastMon> Value Estimates`, the three-letter abbreviation of the first and last month (e.g. "Sep–Oct Value Estimates"). If the range crosses a year boundary, append the year to both months (e.g. "Dec 2026–Jan 2027 Value Estimates").
+2. **Body:** summary content only — the project name heading, the Range/Tickets/Undefined line, the Summary table (a markdown pipe table; canvases render them fine), and the Undefined Tasks list. Leave out the per-ticket table — canvas tables cap at 300 cells and the per-ticket table can exceed that.
+3. Write the body to a temp file in the scratchpad, then run `post_canvas.py --dry-run` first. Show the user the channel and title from the dry-run output, and ask before posting for real — unless `--post` was given, in which case post without asking.
+4. On confirmation (or `--post`), run `post_canvas.py` for real and print the canvas link(s) it returns.
+5. Script path: resolve relative to the skill dir, i.e. `$(dirname SKILL.md)/scripts/post_canvas.py`.
+
+**Failure modes:**
+
+- Missing `SLACK_BOT_TOKEN` (env or `~/.zshenv`) → say so and skip posting; the report itself still stands.
+- Bot not a member of the channel → tell the user to `/invite` it, and skip posting that project's canvas.
 
 ## Roadmap
 
